@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Inventory Scanner</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Inventory">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#1f6feb">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Inventory Count</h1>
+    <div class="header-actions">
+      <button id="exportBtn" class="ghost">Export</button>
+      <button id="clearBtn" class="ghost danger">Clear</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="installHint" class="hint" hidden>
+      To use offline: tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>, and open it from the icon.
+    </div>
+
+    <label class="field">
+      <span>Location</span>
+      <input id="location" type="text" placeholder="Aisle, bin or zone (e.g. A-12)"
+             autocapitalize="characters" autocomplete="off" enterkeyhint="done">
+    </label>
+
+    <section id="scannerBox" hidden>
+      <div id="reader"></div>
+      <div id="lastScan" class="last-scan">Point the camera at a barcode</div>
+    </section>
+
+    <details class="manual">
+      <summary>Add a code manually</summary>
+      <div class="manual-row">
+        <input id="manualCode" type="text" placeholder="Type barcode or SKU" autocomplete="off">
+        <button id="manualAdd">Add</button>
+      </div>
+    </details>
+
+    <h2 id="listTitle">Counted (0 items)</h2>
+    <ul id="list"></ul>
+    <p id="empty" class="empty">No scans yet. Tap Start scanning.</p>
+  </main>
+
+  <footer>
+    <button id="scanBtn" class="primary">Start scanning</button>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" crossorigin="anonymous"></script>
+  <script src="app.js"></script>
+</body>
+</html>
