@@ -36,6 +36,13 @@ Scan, tag by location, adjust counts, export a CSV for Excel.
   Barcodes are written as `="0012345"` so Excel keeps leading zeros.
 - Always export at the end of a count. The data lives only on that phone until you do.
 
+## Scanning in the dark
+
+- Tap the **Light** button on the camera view to turn the phone flashlight on or off.
+  Safari doesn't always allow this. If the light doesn't come on, use a clip-on light, a headlamp,
+  or the warehouse's own lighting, and avoid holding the phone in your own shadow.
+- Glare from shiny labels can also cause misreads. Tilt the phone slightly if the light is on.
+
 ## Updating the app later
 
 Edit the files on GitHub, and change `CACHE_VERSION` in `sw.js` (for example

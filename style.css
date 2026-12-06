@@ -71,6 +71,13 @@ input {
   width: 100%; border-radius: 14px; overflow: hidden; background: #000;
   min-height: 200px;
 }
+.reader-wrap { position: relative; }
+.torch {
+  position: absolute; top: 10px; right: 10px; z-index: 3;
+  background: rgba(0, 0, 0, .6); color: #fff;
+  padding: 8px 12px; font-size: 14px;
+}
+.torch.on { background: #f5c400; color: #000; }
 .last-scan {
   margin-top: 8px; padding: 10px 12px; border-radius: 10px;
   background: var(--card); border: 1px solid var(--line);

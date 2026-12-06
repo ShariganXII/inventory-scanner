@@ -23,6 +23,8 @@ const scanBtn = $('scanBtn');
 const scannerBox = $('scannerBox');
 const lastScanEl = $('lastScan');
 const locationEl = $('location');
+const torchBtn = $('torchBtn');
+let torchOn = false;
 
 // ---------- Storage ----------
 function loadRecords() {
@@ -108,6 +110,8 @@ async function startScanning() {
     scanning = true;
     scanBtn.textContent = 'Stop scanning';
     scanBtn.classList.add('stop');
+    torchBtn.hidden = false;
+    setTorchUi(false);
     lastScanEl.textContent = 'Point the camera at a barcode';
   } catch (err) {
     scannerBox.hidden = true;
@@ -120,9 +124,36 @@ async function stopScanning() {
   try { if (scanner) { await scanner.stop(); scanner.clear(); } } catch (_) {}
   scanner = null;
   scanning = false;
+  torchOn = false;
+  torchBtn.hidden = true;
   scannerBox.hidden = true;
   scanBtn.textContent = 'Start scanning';
   scanBtn.classList.remove('stop');
+}
+
+// ---------- Flashlight ----------
+function getVideoTrack() {
+  const v = document.querySelector('#reader video');
+  const stream = v && v.srcObject;
+  return stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+}
+
+function setTorchUi(on) {
+  torchOn = on;
+  torchBtn.textContent = on ? '🔦 Light on' : '🔦 Light off';
+  torchBtn.classList.toggle('on', on);
+}
+
+async function toggleTorch() {
+  const track = getVideoTrack();
+  if (!track) return;
+  try {
+    // Track the state ourselves: getSettings() can report stale torch values on iOS.
+    await track.applyConstraints({ advanced: [{ torch: !torchOn }] });
+    setTorchUi(!torchOn);
+  } catch (_) {
+    lastScanEl.textContent = "This phone/browser won't let the app control the flashlight. Use an external light.";
+  }
 }
 
 // ---------- Feedback ----------
@@ -235,6 +266,7 @@ async function exportCsv() {
 // ---------- Events ----------
 scanBtn.addEventListener('click', () => (scanning ? stopScanning() : startScanning()));
 $('exportBtn').addEventListener('click', exportCsv);
+torchBtn.addEventListener('click', toggleTorch);
 
 $('clearBtn').addEventListener('click', () => {
   if (!records.length) return;
