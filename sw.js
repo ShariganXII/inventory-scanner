@@ -1,5 +1,5 @@
 // Bump CACHE_VERSION whenever you change any app file, so phones pick up the update.
-const CACHE_VERSION = 'inventory-v2';
+const CACHE_VERSION = 'inventory-v3';
 
 const CORE = [
   './',

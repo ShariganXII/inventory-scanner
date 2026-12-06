@@ -6,6 +6,12 @@ const LOC_KEY = 'inventory.location';
 // A barcode must leave the camera view for this long before it can count again.
 // Raise it if holding an item in view double counts; lower it for faster scanning.
 const GAP_MS = 800;
+// Ask for a sharper camera image. The JS decoder used on iPhone needs many pixels per bar.
+const VIDEO_SIZE = { width: { ideal: 1280 }, height: { ideal: 720 } };
+// Only the barcode types you really use. Fewer types = faster and fewer misreads.
+// Remove any you don't need. Available names: EAN_13, EAN_8, UPC_A, UPC_E, CODE_128,
+// CODE_39, CODE_93, ITF, CODABAR, QR_CODE, DATA_MATRIX, PDF_417, AZTEC
+const FORMAT_NAMES = ['EAN_13', 'EAN_8', 'UPC_A', 'UPC_E', 'CODE_128', 'CODE_39', 'ITF', 'QR_CODE', 'DATA_MATRIX'];
 
 // ---------- State ----------
 let records = loadRecords();
@@ -23,7 +29,7 @@ const scanBtn = $('scanBtn');
 const scannerBox = $('scannerBox');
 const lastScanEl = $('lastScan');
 const locationEl = $('location');
-const torchBtn = $('torchBtn');
+const torchBtn = $('torchBtn') || document.createElement('button');
 let torchOn = false;
 
 // ---------- Storage ----------
@@ -88,10 +94,7 @@ async function startScanning() {
 
   const F = Html5QrcodeSupportedFormats;
   scanner = new Html5Qrcode('reader', {
-    formatsToSupport: [
-      F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.CODE_93,
-      F.ITF, F.CODABAR, F.QR_CODE, F.DATA_MATRIX,
-    ],
+    formatsToSupport: FORMAT_NAMES.map((n) => F[n]).filter((v) => v !== undefined),
     experimentalFeatures: { useBarCodeDetectorIfSupported: true },
     verbose: false,
   });
@@ -100,9 +103,9 @@ async function startScanning() {
     await scanner.start(
       { facingMode: 'environment' },
       {
-        fps: 12,
+        fps: 10,
         qrbox: (w, h) => ({ width: Math.floor(w * 0.9), height: Math.floor(Math.min(h, w) * 0.5) }),
-        aspectRatio: 1.5,
+        videoConstraints: { facingMode: 'environment', ...VIDEO_SIZE },
       },
       onDecoded,
       () => {} // per-frame "no code found" errors are expected
@@ -112,7 +115,10 @@ async function startScanning() {
     scanBtn.classList.add('stop');
     torchBtn.hidden = false;
     setTorchUi(false);
-    lastScanEl.textContent = 'Point the camera at a barcode';
+    const t = getVideoTrack();
+    const st = t && t.getSettings ? t.getSettings() : {};
+    const res = st.width && st.height ? ` (camera ${st.width}x${st.height})` : '';
+    lastScanEl.textContent = 'Point the camera at a barcode' + res;
   } catch (err) {
     scannerBox.hidden = true;
     scanner = null;
@@ -149,7 +155,7 @@ async function toggleTorch() {
   if (!track) return;
   try {
     // Track the state ourselves: getSettings() can report stale torch values on iOS.
-    await track.applyConstraints({ advanced: [{ torch: !torchOn }] });
+    await track.applyConstraints({ ...VIDEO_SIZE, advanced: [{ torch: !torchOn }] });
     setTorchUi(!torchOn);
   } catch (_) {
     lastScanEl.textContent = "This phone/browser won't let the app control the flashlight. Use an external light.";
