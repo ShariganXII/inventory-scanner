@@ -50,12 +50,19 @@
         <img id="photoThumb" alt="Photo preview">
         <div class="photo-text"><div id="photoStatus">Reading photo...</div></div>
       </div>
+      <div id="photoChips" class="chips" hidden></div>
+      <details id="photoRawBox" class="raw-box" hidden>
+        <summary>Text the reader saw</summary>
+        <pre id="photoRaw"></pre>
+      </details>
       <div id="photoFound" hidden>
-        <label for="photoCode">Decoded value (edit if needed)</label>
-        <input id="photoCode" type="text" autocomplete="off">
+        <label for="photoCode">Code (edit if needed)</label>
+        <input id="photoCode" type="text" autocomplete="off" autocapitalize="characters">
+        <p class="hint-small">Tip: press and hold this box and choose Scan Text to read printed numbers with the iPhone's own reader.</p>
       </div>
       <div class="photo-actions">
         <button id="photoAdd" type="button" hidden>Add to count</button>
+        <button id="photoOcr" class="secondary" type="button" hidden>Read printed text</button>
         <button id="photoRetry" class="ghost" type="button">Retake</button>
         <button id="photoDiscard" class="ghost danger" type="button">Discard</button>
       </div>
@@ -68,6 +75,8 @@
         <button id="manualAdd">Add</button>
       </div>
       <button id="pickPhotoBtn" class="secondary full" type="button">Read a barcode from a saved photo</button>
+      <button id="ocrPrefetch" class="secondary full" type="button">Download text reader for offline use (about 15 MB)</button>
+      <p class="hint-small">Tip: press and hold the box above and choose Scan Text to read printed numbers with the iPhone's own reader (iOS 15 or later).</p>
     </details>
 
     <h2 id="listTitle">Counted (0 items)</h2>

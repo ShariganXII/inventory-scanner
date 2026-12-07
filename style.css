@@ -146,3 +146,13 @@ footer .row { display: flex; gap: 8px; }
   position: fixed; left: -10000px; top: 0; width: 3000px; height: 3000px;
   overflow: hidden; visibility: hidden; pointer-events: none;
 }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.chip {
+  background: var(--card); color: var(--text); border: 1px solid var(--line);
+  border-radius: 999px; padding: 8px 12px; font-family: ui-monospace, Menlo, monospace; font-size: 15px;
+}
+.raw-box { margin: 8px 0; font-size: 13px; color: var(--muted); }
+.raw-box summary { cursor: pointer; }
+.raw { white-space: pre-wrap; word-break: break-all; margin: 6px 0 0; font-size: 12px; }
+.hint-small { font-size: 12px; color: var(--muted); margin: 6px 0 0; }

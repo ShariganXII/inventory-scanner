@@ -65,18 +65,32 @@ A printed serial number with no barcode can't be read by a barcode scanner, so t
 - Browsers on iPhone have no built-in barcode decoder, so the app uses a JavaScript one,
   which is pickier than a native scanner. For heavy use, a Bluetooth scanner is the most reliable.
 
+## Reading the printed serial number (text reader)
+
+Small serial-number barcodes are often too fine to decode, but the same number is printed beside them.
+
+1. Take a photo with **📷 Photo**. If no barcode is found, tap **Read printed text**.
+2. The app reads the text on the label and shows the serial-looking lines. Tap the right one.
+3. **Check it character by character** (0 vs O, 1 vs I, 5 vs S, 8 vs B), edit if needed, then **Add to count**.
+   Items added this way show **OCR** in the Format column of the export.
+
+The first use downloads about 15 MB (needs internet). To have it ready offline, open
+**Add a code manually** > **Download text reader for offline use** while online, then test it in
+Airplane Mode. If it won't run offline on your phone, the iPhone's built-in reader works with no
+download: press and hold any text box in the app and choose **Scan Text** (iOS 15 or later).
+
 ## Updating the app later
 
 1. Edit the files on GitHub.
 2. Bump the version in **both** places so phones notice: `APP_VERSION` (and `APP_BUILT`)
-   in `app.js`, and `CACHE_VERSION` in `sw.js` (`'inventory-' + APP_VERSION`, e.g. `inventory-1.6.0`).
+   in `app.js`, and `CACHE_VERSION` in `sw.js` (`'inventory-' + APP_VERSION`, e.g. `inventory-1.7.0`).
 3. Wait 1 to 2 minutes for GitHub Pages to rebuild (see the **Actions** tab on the repo for a green check).
 4. On the phone, open the app online and tap the version label under the title.
    It says "update ready, tap to reload" (or reloads on its own), and the label then shows the new version.
 
 ## Checking which version you have
 
-The version and build date are shown under the title (for example `v1.5.0 · 2026-12-06`).
+The version and build date are shown under the title (for example `v1.6.0 · 2026-12-06`).
 Tap it to check for updates. "no newer version found" means the site isn't serving a newer
 one yet, so the push may still be deploying.
 

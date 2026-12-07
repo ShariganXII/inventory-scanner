@@ -1,7 +1,7 @@
 'use strict';
 
 // ---------- Version (bump both of these, and CACHE_VERSION in sw.js, on every change) ----------
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 const APP_BUILT = '2026-12-06';
 
 // ---------- Settings ----------
@@ -50,6 +50,11 @@ const photoCode = opt('photoCode');
 const photoAdd = opt('photoAdd');
 const photoRetry = opt('photoRetry');
 const photoDiscard = opt('photoDiscard');
+const photoOcr = opt('photoOcr');
+const photoChips = opt('photoChips');
+const photoRaw = opt('photoRaw');
+const photoRawBox = opt('photoRawBox');
+const ocrPrefetch = opt('ocrPrefetch');
 let torchOn = false;
 
 // ---------- Storage ----------
@@ -341,6 +346,9 @@ pickInput.addEventListener('change', () => handlePhotoFile(pickInput.files && pi
 photoAdd.addEventListener('click', addPhotoResult);
 photoRetry.addEventListener('click', openPhotoCamera);
 photoDiscard.addEventListener('click', closePhotoCard);
+photoOcr.addEventListener('click', runOcr);
+ocrPrefetch.addEventListener('click', prefetchOcr);
+photoCode.addEventListener('input', () => { photoAdd.hidden = !photoCode.value.trim(); });
 
 $('clearBtn').addEventListener('click', () => {
   if (!records.length) return;
@@ -397,6 +405,7 @@ listEl.addEventListener('change', (e) => {
 let photoFormat = '';
 let photoUrl = null;
 let photoBusy = false;
+let photoFile = null;
 
 // crop = [x, y, width, height] as fractions of the photo; maxSide limits the longest edge in pixels.
 const PHOTO_ATTEMPTS = [
@@ -427,7 +436,11 @@ function openPhotoLibrary() {
 function closePhotoCard() {
   photoCard.hidden = true;
   photoThumb.removeAttribute('src');
+  photoChips.hidden = true;
+  photoRawBox.hidden = true;
+  photoFile = null;
   if (photoUrl) { URL.revokeObjectURL(photoUrl); photoUrl = null; }
+  if (ocrWorker) { ocrWorker.terminate().catch(() => {}); ocrWorker = null; } // free memory
 }
 
 function addPhotoResult() {
@@ -441,12 +454,17 @@ function addPhotoResult() {
 async function handlePhotoFile(file) {
   if (!file || photoBusy) return;
   photoBusy = true;
+  photoFile = file;
+  photoFormat = '';
   if (photoUrl) URL.revokeObjectURL(photoUrl);
   photoUrl = URL.createObjectURL(file);
   photoThumb.src = photoUrl;
   photoCard.hidden = false;
   photoFound.hidden = true;
   photoAdd.hidden = true;
+  photoOcr.hidden = true;
+  photoChips.hidden = true;
+  photoRawBox.hidden = true;
   photoStatus.textContent = 'Reading photo...';
   photoCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   try {
@@ -459,9 +477,10 @@ async function handlePhotoFile(file) {
     photoFound.hidden = false;
     photoAdd.hidden = false;
   } catch (_) {
+    photoOcr.hidden = false;
     photoStatus.textContent =
-      'No barcode found. Retake it closer, with the label flat, sharp and lit (use the camera flash), ' +
-      'and make sure the barcode itself is in the frame, not only the printed number.';
+      'No barcode found. Tap "Read printed text" to read the printed serial number instead, ' +
+      'or retake it closer, with the label flat, sharp and lit (use the camera flash).';
   } finally {
     photoBusy = false;
   }
@@ -557,6 +576,160 @@ function autoContrast(ctx, w, h) {
     d[i] = d[i + 1] = d[i + 2] = y;
   }
   ctx.putImageData(image, 0, 0);
+}
+
+// ---------- Printed-text reader (OCR) ----------
+// Serial-number barcodes are often too small to decode, but the same number is printed beside them.
+// Tesseract.js is loaded only when asked for, so it never slows down the normal app.
+const TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+let ocrWorker = null;
+let ocrProgress = () => {};
+
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = TESS_URL;
+    s.crossOrigin = 'anonymous';
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('offline'));
+    document.head.appendChild(s);
+  });
+}
+
+async function getOcrWorker() {
+  if (ocrWorker) return ocrWorker;
+  await loadTesseract();
+  const worker = await Tesseract.createWorker('eng', 1, { logger: (m) => ocrProgress(m) });
+  await worker.setParameters({
+    // Serial numbers are capital letters, digits and dashes.
+    tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-',
+    tessedit_pageseg_mode: Tesseract.PSM ? Tesseract.PSM.SPARSE_TEXT : '11',
+  });
+  ocrWorker = worker;
+  return worker;
+}
+
+// Read the photo twice (whole photo, then the centre) and return the raw text of each pass.
+async function ocrTexts(file, onProgress) {
+  const worker = await getOcrWorker();
+  const img = await loadImage(file);
+  const variants = [
+    { crop: [0, 0, 1, 1], maxSide: 2400 },
+    { crop: [0.1, 0.2, 0.8, 0.6], maxSide: 2400 },
+  ];
+  const texts = [];
+  try {
+    for (let i = 0; i < variants.length; i++) {
+      onProgress(i + 1, variants.length);
+      const f = await renderVariant(img, variants[i]); // greyscale + contrast stretch
+      const { data } = await worker.recognize(f);
+      texts.push((data && data.text) || '');
+    }
+  } finally {
+    if (img && img.close) img.close();
+  }
+  return texts;
+}
+
+// Pull serial-looking tokens out of the raw text, best guesses first.
+function serialCandidates(texts) {
+  const score = new Map();
+  for (const t of texts) {
+    for (const raw of t.toUpperCase().split(/\s+/)) {
+      const tok = raw.replace(/[^A-Z0-9-]/g, '').replace(/^-+|-+$/g, '');
+      if (tok.length < 5 || tok.length > 24) continue;
+      const hasDigit = /\d/.test(tok);
+      const hasLetter = /[A-Z]/.test(tok);
+      let s = 1;
+      if (hasDigit) s += 2;
+      if (hasDigit && hasLetter) s += 1;
+      if (tok.length >= 7 && tok.length <= 14) s += 1;
+      score.set(tok, (score.get(tok) || 0) + s); // seen in both passes = higher score
+    }
+  }
+  return [...score.entries()].sort((x, y) => y[1] - x[1]).map(([tok]) => tok).slice(0, 8);
+}
+
+function showChips(list) {
+  photoChips.replaceChildren(...list.map((tok) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip';
+    b.textContent = tok;
+    b.addEventListener('click', () => {
+      photoCode.value = tok;
+      photoFormat = 'OCR';
+      photoFound.hidden = false;
+      photoAdd.hidden = false;
+    });
+    return b;
+  }));
+  photoChips.hidden = false;
+}
+
+async function runOcr() {
+  if (!photoFile || photoBusy) return;
+  photoBusy = true;
+  photoOcr.disabled = true;
+  photoChips.hidden = true;
+  photoRawBox.hidden = true;
+  photoStatus.textContent = 'Preparing text reader (the first time it downloads about 15 MB)...';
+  ocrProgress = (m) => {
+    if (m.status === 'recognizing text') {
+      photoStatus.textContent = `Reading printed text... ${Math.round((m.progress || 0) * 100)}%`;
+    }
+  };
+  try {
+    const texts = await ocrTexts(photoFile, (i, n) => {
+      photoStatus.textContent = `Reading printed text... (pass ${i} of ${n})`;
+    });
+    photoRaw.textContent = texts.join('\n------\n').trim() || '(nothing was read)';
+    photoRawBox.hidden = false;
+    const found = serialCandidates(texts);
+    if (found.length) {
+      showChips(found);
+      photoStatus.textContent =
+        'Tap the serial number, then check it character by character (0 vs O, 1 vs I, 5 vs S, 8 vs B) before adding it.';
+    } else {
+      photoFound.hidden = false;
+      photoStatus.textContent =
+        'No serial-like text found. Retake it closer with the printed number sharp and well lit, ' +
+        'or type it in the box below.';
+    }
+  } catch (err) {
+    photoStatus.textContent = err && err.message === 'offline'
+      ? 'The text reader needs a one-time download. Connect to the internet and tap again.'
+      : 'The text reader could not start. If you are offline, open the app online once and use ' +
+        '"Download text reader" under Add a code manually.';
+  } finally {
+    photoBusy = false;
+    photoOcr.disabled = false;
+    ocrProgress = () => {};
+  }
+}
+
+// Optional: download the text reader ahead of time so it works offline in the warehouse.
+async function prefetchOcr() {
+  const label = ocrPrefetch.textContent;
+  ocrPrefetch.disabled = true;
+  ocrPrefetch.textContent = 'Downloading...';
+  ocrProgress = (m) => {
+    if (typeof m.progress === 'number') {
+      ocrPrefetch.textContent = `Downloading... ${Math.round(m.progress * 100)}%`;
+    }
+  };
+  try {
+    await getOcrWorker();
+    ocrPrefetch.textContent = 'Text reader ready for offline use ✓';
+  } catch (_) {
+    ocrPrefetch.textContent = 'Download failed. Check your connection and tap to retry';
+    ocrPrefetch.disabled = false;
+    setTimeout(() => { ocrPrefetch.textContent = label; }, 5000);
+  } finally {
+    ocrProgress = () => {};
+    if (ocrWorker) { ocrWorker.terminate().catch(() => {}); ocrWorker = null; } // free memory
+  }
 }
 
 // ---------- Version and updates ----------
