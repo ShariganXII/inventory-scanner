@@ -1,6 +1,6 @@
 // Bump this whenever you change any app file, so phones pick up the update.
 // Keep it in sync with APP_VERSION in app.js: 'inventory-' + APP_VERSION.
-const CACHE_VERSION = 'inventory-1.6.0';
+const CACHE_VERSION = 'inventory-1.6.1';
 // The optional text reader (about 15 MB) lives in its own cache so app updates don't delete it.
 const OCR_CACHE = 'inventory-ocr';
 

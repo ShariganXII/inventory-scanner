@@ -72,12 +72,22 @@ Small serial-number barcodes are often too fine to decode, but the same number i
 1. Take a photo with **📷 Photo**. If no barcode is found, tap **Read printed text**.
 2. The app reads the text on the label and shows the serial-looking lines. Tap the right one.
 3. **Check it character by character** (0 vs O, 1 vs I, 5 vs S, 8 vs B), edit if needed, then **Add to count**.
-   Items added this way show **OCR** in the Format column of the export.
 
 The first use downloads about 15 MB (needs internet). To have it ready offline, open
 **Add a code manually** > **Download text reader for offline use** while online, then test it in
 Airplane Mode. If it won't run offline on your phone, the iPhone's built-in reader works with no
 download: press and hold any text box in the app and choose **Scan Text** (iOS 15 or later).
+
+## CSV export columns
+
+`Quantity, Code, SKU, UPC, LOCATION`
+
+- **Code** is the value that was scanned, typed or read from a photo.
+- **UPC** is filled for retail barcodes (UPC-A, UPC-E, EAN-13, EAN-8). Typed or text-reader entries
+  count as a UPC when they are only digits and 8, 12 or 13 long.
+- **SKU** is filled for every other code type (Code 128, Code 39, QR and so on).
+- Whichever of SKU or UPC doesn't apply to an item shows **N/A**.
+- To change the rule, edit `UPC_FORMATS` and `isUpc` in `app.js`.
 
 ## Updating the app later
 

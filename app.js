@@ -1,7 +1,7 @@
 'use strict';
 
 // ---------- Version (bump both of these, and CACHE_VERSION in sw.js, on every change) ----------
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.6.1';
 const APP_BUILT = '2026-12-06';
 
 // ---------- Settings ----------
@@ -306,16 +306,36 @@ function csvCell(s) {
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
+// Retail barcode types count as a UPC; every other code counts as a SKU.
+const UPC_FORMATS = new Set(['UPC_A', 'UPC_E', 'EAN_13', 'EAN_8']);
+
+function isUpc(r) {
+  if (UPC_FORMATS.has(r.format)) return true;
+  // Typed, photo and text-reader entries have no barcode type, so judge by the digits:
+  // 8, 12 or 13 digits only looks like a UPC/EAN.
+  if (!r.format || ['MANUAL', 'PHOTO', 'OCR'].includes(r.format)) {
+    return /^\d+$/.test(r.code) && [8, 12, 13].includes(r.code.length);
+  }
+  return false;
+}
+
+// Keeps Excel from stripping leading zeros off long numbers.
+function excelText(s) {
+  return '="' + String(s).replace(/"/g, '""') + '"';
+}
+
 async function exportCsv() {
   if (!records.length) return;
-  const rows = ['Code,Format,Location,Quantity,Last Scanned'];
+  const rows = ['Quantity,Code,SKU,UPC,LOCATION'];
   for (const r of records) {
+    const upc = isUpc(r);
+    const code = csvCell(excelText(r.code));
     rows.push([
-      csvCell(`="${r.code}"`), // keeps Excel from stripping leading zeros
-      csvCell(prettyFormat(r.format)),
-      csvCell(r.location),
       r.quantity,
-      r.lastScanned,
+      code,
+      upc ? 'N/A' : code, // SKU
+      upc ? code : 'N/A', // UPC
+      csvCell(r.location),
     ].join(','));
   }
   const text = '\uFEFF' + rows.join('\r\n'); // BOM so Excel reads UTF-8
