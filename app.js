@@ -1,5 +1,9 @@
 'use strict';
 
+// ---------- Version (bump both of these, and CACHE_VERSION in sw.js, on every change) ----------
+const APP_VERSION = '1.5.0';
+const APP_BUILT = '2026-12-06';
+
 // ---------- Settings ----------
 const STORE_KEY = 'inventory.records.v1';
 const LOC_KEY = 'inventory.location';
@@ -7,7 +11,7 @@ const LOC_KEY = 'inventory.location';
 // Raise it if holding an item in view double counts; lower it for faster scanning.
 const GAP_MS = 800;
 // Ask for a sharper camera image. The JS decoder used on iPhone needs many pixels per bar.
-const VIDEO_SIZE = { width: { ideal: 1280 }, height: { ideal: 720 } };
+const VIDEO_SIZE = { width: { ideal: 1920 }, height: { ideal: 1080 } };
 // Only the barcode types you really use. Fewer types = faster and fewer misreads.
 // Remove any you don't need. Available names: EAN_13, EAN_8, UPC_A, UPC_E, CODE_128,
 // CODE_39, CODE_93, ITF, CODABAR, QR_CODE, DATA_MATRIX, PDF_417, AZTEC
@@ -30,6 +34,22 @@ const scannerBox = $('scannerBox');
 const lastScanEl = $('lastScan');
 const locationEl = $('location');
 const torchBtn = $('torchBtn') || document.createElement('button');
+const versionBtn = $('versionBtn') || document.createElement('button');
+// New-feature elements: tolerate an older index.html by falling back to a dummy node.
+const opt = (id) => document.getElementById(id) || document.createElement('div');
+const zoomBtn = opt('zoomBtn');
+const photoBtn = opt('photoBtn');
+const pickPhotoBtn = opt('pickPhotoBtn');
+const photoInput = opt('photoInput');
+const pickInput = opt('pickInput');
+const photoCard = opt('photoCard');
+const photoThumb = opt('photoThumb');
+const photoStatus = opt('photoStatus');
+const photoFound = opt('photoFound');
+const photoCode = opt('photoCode');
+const photoAdd = opt('photoAdd');
+const photoRetry = opt('photoRetry');
+const photoDiscard = opt('photoDiscard');
 let torchOn = false;
 
 // ---------- Storage ----------
@@ -119,6 +139,7 @@ async function startScanning() {
     const st = t && t.getSettings ? t.getSettings() : {};
     const res = st.width && st.height ? ` (camera ${st.width}x${st.height})` : '';
     lastScanEl.textContent = 'Point the camera at a barcode' + res;
+    initZoom(t);
   } catch (err) {
     scannerBox.hidden = true;
     scanner = null;
@@ -131,13 +152,18 @@ async function stopScanning() {
   scanner = null;
   scanning = false;
   torchOn = false;
+  zoomLevel = 1;
+  zoomBtn.hidden = true;
   torchBtn.hidden = true;
   scannerBox.hidden = true;
   scanBtn.textContent = 'Start scanning';
   scanBtn.classList.remove('stop');
 }
 
-// ---------- Flashlight ----------
+// ---------- Flashlight and zoom ----------
+let zoomLevel = 1;
+let zoomMax = 1;
+
 function getVideoTrack() {
   const v = document.querySelector('#reader video');
   const stream = v && v.srcObject;
@@ -150,15 +176,48 @@ function setTorchUi(on) {
   torchBtn.classList.toggle('on', on);
 }
 
-async function toggleTorch() {
+// One place applies every live camera setting, because applyConstraints replaces the previous set.
+async function applyTrack(torch, zoom) {
   const track = getVideoTrack();
-  if (!track) return;
+  if (!track) throw new Error('no camera track');
+  await track.applyConstraints({ ...VIDEO_SIZE, zoom: { ideal: zoom }, advanced: [{ torch }] });
+}
+
+async function toggleTorch() {
+  const next = !torchOn;
   try {
     // Track the state ourselves: getSettings() can report stale torch values on iOS.
-    await track.applyConstraints({ ...VIDEO_SIZE, advanced: [{ torch: !torchOn }] });
-    setTorchUi(!torchOn);
+    await applyTrack(next, zoomLevel);
+    setTorchUi(next);
   } catch (_) {
     lastScanEl.textContent = "This phone/browser won't let the app control the flashlight. Use an external light.";
+  }
+}
+
+// Zoom helps with small serial-number barcodes: back away so the camera can focus, then zoom in.
+function initZoom(track) {
+  zoomLevel = 1;
+  zoomMax = 1;
+  zoomBtn.hidden = true;
+  try {
+    const caps = track && track.getCapabilities ? track.getCapabilities() : null;
+    if (caps && caps.zoom && caps.zoom.max > 1) {
+      zoomMax = caps.zoom.max;
+      zoomBtn.textContent = '1x';
+      zoomBtn.hidden = false;
+    }
+  } catch (_) { /* no zoom control on this device */ }
+}
+
+async function cycleZoom() {
+  const steps = [1, 2, 3, 4].filter((z) => z <= zoomMax + 0.01);
+  const next = steps[(steps.indexOf(zoomLevel) + 1) % steps.length] || 1;
+  try {
+    await applyTrack(torchOn, next);
+    zoomLevel = next;
+    zoomBtn.textContent = next + 'x';
+  } catch (_) {
+    zoomBtn.hidden = true;
   }
 }
 
@@ -273,6 +332,15 @@ async function exportCsv() {
 scanBtn.addEventListener('click', () => (scanning ? stopScanning() : startScanning()));
 $('exportBtn').addEventListener('click', exportCsv);
 torchBtn.addEventListener('click', toggleTorch);
+versionBtn.addEventListener('click', checkForUpdate);
+zoomBtn.addEventListener('click', cycleZoom);
+photoBtn.addEventListener('click', openPhotoCamera);
+pickPhotoBtn.addEventListener('click', openPhotoLibrary);
+photoInput.addEventListener('change', () => handlePhotoFile(photoInput.files && photoInput.files[0]));
+pickInput.addEventListener('change', () => handlePhotoFile(pickInput.files && pickInput.files[0]));
+photoAdd.addEventListener('click', addPhotoResult);
+photoRetry.addEventListener('click', openPhotoCamera);
+photoDiscard.addEventListener('click', closePhotoCard);
 
 $('clearBtn').addEventListener('click', () => {
   if (!records.length) return;
@@ -322,6 +390,214 @@ listEl.addEventListener('change', (e) => {
   render();
 });
 
+// ---------- Photo decode ----------
+// A still photo has far more detail than a video frame, which matters for small,
+// dense barcodes like instrument serial labels. We try several versions of the photo
+// (original, resized, contrast-boosted, cropped to the centre, rotated) until one decodes.
+let photoFormat = '';
+let photoUrl = null;
+let photoBusy = false;
+
+// crop = [x, y, width, height] as fractions of the photo; maxSide limits the longest edge in pixels.
+const PHOTO_ATTEMPTS = [
+  { raw: true },
+  { crop: [0, 0, 1, 1], maxSide: 1600 },
+  { crop: [0, 0, 1, 1], maxSide: 1000 },
+  { crop: [0.15, 0.25, 0.7, 0.5], maxSide: 2000 },
+  { crop: [0.25, 0.35, 0.5, 0.3], maxSide: 2000 },
+  { crop: [0, 0, 1, 1], maxSide: 1600, rotate: true },
+  { crop: [0.15, 0.25, 0.7, 0.5], maxSide: 2000, rotate: true },
+  { crop: [0, 0, 1, 1], maxSide: 1600, enhance: false },
+];
+
+function openPhotoCamera() {
+  ensureAudio();
+  // The file picker must open straight from the tap, so don't wait for the camera to stop.
+  if (scanning) stopScanning();
+  photoInput.value = '';
+  photoInput.click();
+}
+
+function openPhotoLibrary() {
+  if (scanning) stopScanning();
+  pickInput.value = '';
+  pickInput.click();
+}
+
+function closePhotoCard() {
+  photoCard.hidden = true;
+  photoThumb.removeAttribute('src');
+  if (photoUrl) { URL.revokeObjectURL(photoUrl); photoUrl = null; }
+}
+
+function addPhotoResult() {
+  const code = photoCode.value.trim();
+  if (!code) return;
+  addScan(code, photoFormat || 'PHOTO');
+  beep();
+  closePhotoCard();
+}
+
+async function handlePhotoFile(file) {
+  if (!file || photoBusy) return;
+  photoBusy = true;
+  if (photoUrl) URL.revokeObjectURL(photoUrl);
+  photoUrl = URL.createObjectURL(file);
+  photoThumb.src = photoUrl;
+  photoCard.hidden = false;
+  photoFound.hidden = true;
+  photoAdd.hidden = true;
+  photoStatus.textContent = 'Reading photo...';
+  photoCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  try {
+    const res = await decodePhoto(file, (i, n) => {
+      photoStatus.textContent = `Reading photo... (method ${i} of ${n})`;
+    });
+    photoFormat = (res.result && res.result.format && res.result.format.formatName) || '';
+    photoCode.value = res.decodedText;
+    photoStatus.textContent = 'Barcode found. Check it, then add it.';
+    photoFound.hidden = false;
+    photoAdd.hidden = false;
+  } catch (_) {
+    photoStatus.textContent =
+      'No barcode found. Retake it closer, with the label flat, sharp and lit (use the camera flash), ' +
+      'and make sure the barcode itself is in the frame, not only the printed number.';
+  } finally {
+    photoBusy = false;
+  }
+}
+
+async function loadImage(file) {
+  if (window.createImageBitmap) {
+    try { return await createImageBitmap(file); } catch (_) { /* fall back below */ }
+  }
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('bad image')); };
+    img.src = url;
+  });
+}
+
+async function decodePhoto(file, onProgress) {
+  if (!window.Html5Qrcode) throw new Error('library missing');
+  // No format list here: for a single photo we want every barcode type tried.
+  const reader = new Html5Qrcode('photoReader', {
+    verbose: false,
+    experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+  });
+  let img = null;
+  try {
+    img = await loadImage(file);
+    for (let i = 0; i < PHOTO_ATTEMPTS.length; i++) {
+      onProgress(i + 1, PHOTO_ATTEMPTS.length);
+      await new Promise((r) => setTimeout(r, 30)); // let the screen update
+      const attempt = PHOTO_ATTEMPTS[i];
+      const f = attempt.raw ? file : await renderVariant(img, attempt);
+      try {
+        const r = reader.scanFileV2
+          ? await reader.scanFileV2(f, false)
+          : { decodedText: await reader.scanFile(f, false), result: {} };
+        if (r && r.decodedText) return r;
+      } catch (_) { /* not found in this version, try the next */ }
+    }
+    throw new Error('not found');
+  } finally {
+    try { reader.clear(); } catch (_) {}
+    if (img && img.close) img.close();
+  }
+}
+
+function renderVariant(img, opts) {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  const [cx, cy, cw, ch] = opts.crop;
+  const sx = Math.round(iw * cx), sy = Math.round(ih * cy);
+  const sw = Math.max(1, Math.round(iw * cw)), sh = Math.max(1, Math.round(ih * ch));
+  const scale = opts.maxSide ? Math.min(1, opts.maxSide / Math.max(sw, sh)) : 1;
+  const w = Math.max(1, Math.round(sw * scale)), h = Math.max(1, Math.round(sh * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = opts.rotate ? h : w;
+  canvas.height = opts.rotate ? w : h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (opts.rotate) { ctx.translate(h, 0); ctx.rotate(Math.PI / 2); }
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+  if (opts.rotate) ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (opts.enhance !== false) autoContrast(ctx, canvas.width, canvas.height);
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(new File([b], 'photo.jpg', { type: 'image/jpeg' })) : reject(new Error('encode failed'))),
+      'image/jpeg', 0.95
+    );
+  });
+}
+
+// Greyscale and stretch contrast so faint bars on a glossy or dull label stand out.
+function autoContrast(ctx, w, h) {
+  const image = ctx.getImageData(0, 0, w, h);
+  const d = image.data;
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < d.length; i += 4) {
+    const y = ((d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000) | 0;
+    d[i] = y;
+    hist[y]++;
+  }
+  const total = w * h;
+  let acc = 0, lo = 0, hi = 255;
+  for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= total * 0.01) { lo = v; break; } }
+  acc = 0;
+  for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= total * 0.01) { hi = v; break; } }
+  const range = Math.max(1, hi - lo);
+  for (let i = 0; i < d.length; i += 4) {
+    let y = ((d[i] - lo) * 255) / range;
+    y = y < 0 ? 0 : y > 255 ? 255 : y;
+    d[i] = d[i + 1] = d[i + 2] = y;
+  }
+  ctx.putImageData(image, 0, 0);
+}
+
+// ---------- Version and updates ----------
+let updateReady = false;
+let reloadingForUpdate = false;
+
+function setVersionText(extra) {
+  versionBtn.textContent = `v${APP_VERSION} · ${APP_BUILT}` + (extra ? ` · ${extra}` : '');
+}
+
+function markUpdateReady() {
+  updateReady = true;
+  versionBtn.classList.add('update');
+  setVersionText('update ready, tap to reload');
+}
+
+// Tap the version label to look for a newer deployed version.
+async function checkForUpdate() {
+  if (updateReady) { location.reload(); return; }
+  if (!('serviceWorker' in navigator)) return;
+  setVersionText('checking...');
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) { setVersionText('no offline cache yet'); return; }
+    await reg.update();
+    await new Promise((r) => setTimeout(r, 2500)); // give a new version time to install
+    if (updateReady || reloadingForUpdate) return;
+    if (reg.installing || reg.waiting) { setVersionText('updating...'); return; }
+    const keys = await caches.keys();
+    if (keys.length && !keys.includes('inventory-' + APP_VERSION)) {
+      markUpdateReady();
+    } else {
+      setVersionText('no newer version found');
+      setTimeout(() => { if (!updateReady) setVersionText(); }, 4000);
+    }
+  } catch (_) {
+    setVersionText("offline, can't check");
+    setTimeout(() => { if (!updateReady) setVersionText(); }, 4000);
+  }
+}
+
 // ---------- Startup ----------
 const isStandalone = window.navigator.standalone === true ||
   window.matchMedia('(display-mode: standalone)').matches;
@@ -330,10 +606,19 @@ if (!isStandalone && /iphone|ipad|ipod/i.test(navigator.userAgent)) {
 }
 
 if ('serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  // When a new version takes over, reload to use it (unless mid-scan: then ask).
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloadingForUpdate) return;
+    if (scanning) { markUpdateReady(); return; }
+    reloadingForUpdate = true;
+    location.reload();
+  });
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 if (navigator.storage && navigator.storage.persist) {
   navigator.storage.persist().catch(() => {});
 }
 
+setVersionText();
 render();

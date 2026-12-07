@@ -15,7 +15,10 @@
 </head>
 <body>
   <header>
-    <h1>Inventory Count</h1>
+    <div class="title">
+      <h1>Inventory Count</h1>
+      <button id="versionBtn" class="version" type="button">v...</button>
+    </div>
     <div class="header-actions">
       <button id="exportBtn" class="ghost">Export</button>
       <button id="clearBtn" class="ghost danger">Clear</button>
@@ -37,8 +40,25 @@
       <div class="reader-wrap">
         <div id="reader"></div>
         <button id="torchBtn" class="torch" hidden>🔦 Light off</button>
+        <button id="zoomBtn" class="zoom" hidden type="button">1x</button>
       </div>
       <div id="lastScan" class="last-scan">Point the camera at a barcode</div>
+    </section>
+
+    <section id="photoCard" class="photo-card" hidden>
+      <div class="photo-top">
+        <img id="photoThumb" alt="Photo preview">
+        <div class="photo-text"><div id="photoStatus">Reading photo...</div></div>
+      </div>
+      <div id="photoFound" hidden>
+        <label for="photoCode">Decoded value (edit if needed)</label>
+        <input id="photoCode" type="text" autocomplete="off">
+      </div>
+      <div class="photo-actions">
+        <button id="photoAdd" type="button" hidden>Add to count</button>
+        <button id="photoRetry" class="ghost" type="button">Retake</button>
+        <button id="photoDiscard" class="ghost danger" type="button">Discard</button>
+      </div>
     </section>
 
     <details class="manual">
@@ -47,6 +67,7 @@
         <input id="manualCode" type="text" placeholder="Type barcode or SKU" autocomplete="off">
         <button id="manualAdd">Add</button>
       </div>
+      <button id="pickPhotoBtn" class="secondary full" type="button">Read a barcode from a saved photo</button>
     </details>
 
     <h2 id="listTitle">Counted (0 items)</h2>
@@ -55,8 +76,15 @@
   </main>
 
   <footer>
-    <button id="scanBtn" class="primary">Start scanning</button>
+    <div class="row">
+      <button id="scanBtn" class="primary">Start scanning</button>
+      <button id="photoBtn" class="secondary photo-btn" type="button">📷 Photo</button>
+    </div>
   </footer>
+
+  <input id="photoInput" type="file" accept="image/*" capture="environment" hidden>
+  <input id="pickInput" type="file" accept="image/*" hidden>
+  <div id="photoReader" class="offscreen" aria-hidden="true"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" crossorigin="anonymous"></script>
   <script src="app.js"></script>
